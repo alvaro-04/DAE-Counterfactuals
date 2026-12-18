@@ -14,13 +14,9 @@ from model import *
 from choices import *
 from multiprocessing import get_context
 import os
-from dataset_util import *
 from torch.utils.data.distributed import DistributedSampler
 
-from medmnist.dataset import RetinaMNIST
-from torchvision.transforms import ToTensor
 import monai.transforms as T
-from monai.apps import DecathlonDataset
 import monai.data as data
 
 def create_spider_files(split="training"):
@@ -53,31 +49,6 @@ def create_spider_files(split="training"):
     files = [f for f in files if not (f['patient'] == 256 and f['ivd_label']) == 8]
     
     return files
-
-data_paths = {
-    'ffhqlmdb256':
-    os.path.expanduser('datasets/ffhq256.lmdb'),
-    # used for training a classifier
-    'celeba':
-    os.path.expanduser('datasets/celeba'),
-    # used for training DPM models
-    'celebalmdb':
-    os.path.expanduser('datasets/celeba.lmdb'),
-    'celebahq':
-    os.path.expanduser('datasets/celebahq256.lmdb'),
-    'horse256':
-    os.path.expanduser('datasets/horse256.lmdb'),
-    'bedroom256':
-    os.path.expanduser('datasets/bedroom256.lmdb'),
-    'celeba_anno':
-    os.path.expanduser('datasets/celeba_anno/list_attr_celeba.txt'),
-    'celebahq_anno':
-    os.path.expanduser(
-        'datasets/celeba_anno/CelebAMask-HQ-attribute-anno.txt'),
-    'celeba_relight':
-    os.path.expanduser('datasets/celeba_hq_light/celeba_light.txt'),
-}
-
 
 @dataclass
 class PretrainConfig(BaseConfig):
@@ -227,15 +198,6 @@ class TrainConfig(BaseConfig):
         return f'{self.work_cache_dir}/eval_images/{self.data_name}_size{self.img_size}_{self.eval_num_images}'
 
     @property
-    def data_path(self):
-        # may use the cache dir
-        path = data_paths[self.data_name]
-        if self.use_cache_dataset and path is not None:
-            path = use_cached_dataset_path(
-                path, f'{self.data_cache_dir}/{self.data_name}')
-        return path
-
-    @property
     def logdir(self):
         return f'{self.base_dir}/{self.name}'
 
@@ -323,70 +285,7 @@ class TrainConfig(BaseConfig):
         return self._make_latent_diffusion_conf(T=self.latent_T_eval)
 
     def make_dataset(self, path=None, **kwargs):
-        if self.data_name == 'ffhqlmdb256':
-            return FFHQlmdb(path=path or self.data_path,
-                            image_size=self.img_size,
-                            **kwargs)
-        elif self.data_name == 'horse256':
-            return Horse_lmdb(path=path or self.data_path,
-                              image_size=self.img_size,
-                              **kwargs)
-        elif self.data_name == 'bedroom256':
-            return Horse_lmdb(path=path or self.data_path,
-                              image_size=self.img_size,
-                              **kwargs)
-        elif self.data_name == 'celebalmdb':
-            # always use d2c crop
-            return CelebAlmdb(path=path or self.data_path,
-                              image_size=self.img_size,
-                              original_resolution=None,
-                              crop_d2c=True,
-                              **kwargs)
-        elif self.data_name == "retina128":
-            train_transform = T.Compose([
-                ToTensor(),
-                T.RandRotate(range_x=np.pi / 12, prob=0.5, keep_size=True),
-                T.RandFlip(spatial_axis=[-1, -2], prob=0.5),
-                T.RandGridDistortion(prob=0.5),
-                T.RandZoom(min_zoom=0.9, max_zoom=1.1, prob=0.5),
-                T.ScaleIntensity(),
-            ])
-            return RetinaMNIST(split="train", 
-                               transform=train_transform, 
-                               download=True, 
-                               as_rgb=True, 
-                               size=self.img_size, 
-                               root="/DATA/NAS/datasets_source/other")
-        elif self.data_name == "brats64":
-            channel = 0  # 0 = Flair
-            train_transforms = T.Compose(
-                [
-                    T.LoadImaged(keys=["image", "label"]),
-                    T.EnsureChannelFirstd(keys=["image", "label"]),
-                    T.Lambdad(keys=["image"], func=lambda x: x[channel, None, :, :, :]),
-                    T.EnsureTyped(keys=["image", "label"]),
-                    T.Orientationd(keys=["image", "label"], axcodes="RAS"),
-                    T.Spacingd(keys=["image", "label"], pixdim=(3.0, 3.0, 2.0), mode=("bilinear", "nearest")),
-                    T.CenterSpatialCropd(keys=["image", "label"], roi_size=(64, 64, 64)),
-                    T.ScaleIntensityRangePercentilesd(keys="image", lower=0, upper=99.5, b_min=0, b_max=1),
-                    T.RandSpatialCropd(keys=["image", "label"], roi_size=(64, 64, 1), random_size=False),
-                    T.Lambdad(keys=["image", "label"], func=lambda x: x.squeeze(-1)),
-                    T.CopyItemsd(keys=["label"], times=1, names=["slice_label"]),
-                    T.Lambdad(keys=["slice_label"], func=lambda x: 1.0 if x.sum() > 0 else 0.0),
-                ]
-            )
-
-            return DecathlonDataset(
-                root_dir="/DATA/NAS/datasets_source/brain",
-                task="Task01_BrainTumour",
-                section="training",
-                cache_rate=1.0,  # you may need a few Gb of RAM... Set to 0 otherwise
-                num_workers=4,
-                download=True,  # Set download to True if the dataset hasnt been downloaded yet
-                seed=0,
-                transform=train_transforms,
-            )
-        elif self.data_name == "spider64":
+        if self.data_name == "spider64":
             spider_files = create_spider_files()
             prob = 0.5
             transforms = T.Compose([

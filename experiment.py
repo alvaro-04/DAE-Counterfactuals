@@ -17,7 +17,6 @@ from torchvision.utils import make_grid, save_image
 from config import *
 from dataset import *
 from dist_utils import *
-from lmdb_writer import *
 from metrics import *
 from renderer import *
 
@@ -265,11 +264,6 @@ class LitModel(pl.LightningModule):
             render_save_path: lmdb output for the rendered images
         """
         data = self.conf.make_dataset()
-        if isinstance(data, CelebAlmdb) and data.crop_d2c:
-            # special case where we need the d2c crop
-            data.transform = make_transform(self.conf.img_size,
-                                            flip_prob=0,
-                                            crop_d2c=True)
         #else:
         #    data.transform = make_transform(self.conf.img_size, flip_prob=0)
 
